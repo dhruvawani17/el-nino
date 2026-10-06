@@ -1,0 +1,57 @@
+Region,Year,Score,Type
+Mizoram,2016,23.6,Observed
+Mizoram,2017,23.5,Observed
+Mizoram,2018,30.3,Observed
+Mizoram,2019,30.8,Observed
+Mizoram,2020,23.0,Observed
+Mizoram,2021,23.7,Observed
+Mizoram,2022,23.5,Observed
+Mizoram,2023,45.7,Observed
+Mizoram,2024,45.7,Observed
+Mizoram,2025,45.7,Observed
+Mizoram,2026,45.7,Observed
+Mizoram,2027,25.5,Scenario
+Mizoram,2028,23.1,Scenario
+Mizoram,2029,24.0,Scenario
+Haryana,2016,24.6,Observed
+Haryana,2017,27.2,Observed
+Haryana,2018,31.5,Observed
+Haryana,2019,30.5,Observed
+Haryana,2020,25.1,Observed
+Haryana,2021,23.0,Observed
+Haryana,2022,24.1,Observed
+Haryana,2023,46.2,Observed
+Haryana,2024,46.2,Observed
+Haryana,2025,46.2,Observed
+Haryana,2026,46.2,Observed
+Haryana,2027,25.2,Scenario
+Haryana,2028,23.0,Scenario
+Haryana,2029,23.8,Scenario
+Punjab,2016,23.2,Observed
+Punjab,2017,25.0,Observed
+Punjab,2018,30.4,Observed
+Punjab,2019,32.4,Observed
+Punjab,2020,27.7,Observed
+Punjab,2021,23.7,Observed
+Punjab,2022,24.6,Observed
+Punjab,2023,47.2,Observed
+Punjab,2024,47.2,Observed
+Punjab,2025,47.2,Observed
+Punjab,2026,47.2,Observed
+Punjab,2027,26.1,Scenario
+Punjab,2028,22.5,Scenario
+Punjab,2029,23.5,Scenario
+Uttar Pradesh East,2016,27.5,Observed
+Uttar Pradesh East,2017,27.4,Observed
+Uttar Pradesh East,2018,36.9,Observed
+Uttar Pradesh East,2019,33.5,Observed
+Uttar Pradesh East,2020,27.4,Observed
+Uttar Pradesh East,2021,27.3,Observed
+Uttar Pradesh East,2022,26.7,Observed
+Uttar Pradesh East,2023,48.8,Observed
+Uttar Pradesh East,2024,48.8,Observed
+Uttar Pradesh East,2025,48.8,Observed
+Uttar Pradesh East,2026,48.8,Observed
+Uttar Pradesh East,2027,25.7,Scenario
+Uttar Pradesh East,2028,24.1,Scenario
+Uttar Pradesh East,2029,24.4,Scenario

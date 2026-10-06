@@ -1,0 +1,15 @@
+Rank,Feature,Importance
+1,drought_index,0.8277
+2,oni_value,0.1223
+3,agricultural_loss_pct,0.0154
+4,crop_production_index,0.0043
+5,rainfall_deviation,0.0041
+6,irrigation_coverage_pct,0.0038
+7,food_security_index,0.0037
+8,year,0.0036
+9,temperature_anomaly,0.0035
+10,crop_yield_tons_ha,0.0032
+11,infant_mortality_rate,0.0027
+12,stunting_pct,0.0027
+13,malnutrition_pct,0.0025
+14,region_enc,0.0006
