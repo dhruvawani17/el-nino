@@ -1,0 +1,7 @@
+Protocol,Model,MAE,RMSE,R2,Benchmark_Tier
+Chronological Holdout (2016-2026),Mean Baseline,9.348,11.872,-0.007,Uncalibrated
+Chronological Holdout (2016-2026),Ridge (α=1.0),0.781,0.987,0.993,Strong Linear Fit
+Chronological Holdout (2016-2026),Gradient Boosting,0.736,1.007,0.993,Optimal Non-Linear Fit
+Random Split (80/20),Mean Baseline,10.01,12.798,-0.003,Uncalibrated
+Random Split (80/20),Ridge (α=1.0),0.801,1.011,0.994,Optimal Regularized Fit
+Random Split (80/20),Gradient Boosting,0.801,1.094,0.993,High-Capacity Ensemble

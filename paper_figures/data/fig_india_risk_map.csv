@@ -1,0 +1,38 @@
+State_ID,State_Name,Code,Model_Region,Sub_Regions,Mean_Risk_1981_2026,Risk_2026,El_Nino_Delta
+IN-AN,Andaman & Nicobar Island,AN,Tamil Nadu,,31.28,43.0,14.38
+IN-AP,Andhra Pradesh,AP,Andhra Pradesh,,40.39,55.6,14.87
+IN-AR,Arunachal Pradesh,AR,Arunachal Pradesh,,36.06,48.8,13.59
+IN-AS,Assam,AS,Assam,,48.87,65.9,16.16
+IN-BR,Bihar,BR,Bihar,,53.2,67.9,16.88
+IN-CH,Chandigarh,CH,Punjab,,21.81,29.9,11.16
+IN-CG,Chhattisgarh,CG,Chhattisgarh,,50.41,65.1,16.83
+IN-DN,Dadara & Nagar Havelli,DN,Gujarat,,45.11,56.7,13.52
+IN-DD,Daman & Diu,DD,Gujarat,,45.11,56.7,13.52
+IN-GA,Goa,GA,Goa,,29.7,40.4,13.92
+IN-GJ,Gujarat,GJ,Gujarat,Gujarat North; Gujarat South,45.1,57.4,14.06
+IN-HR,Haryana,HR,Haryana,,26.73,40.6,12.14
+IN-HP,Himachal Pradesh,HP,Himachal Pradesh,,37.32,47.4,13.09
+IN-JK,Jammu & Kashmir,JK,Jammu and Kashmir,,30.68,43.2,13.79
+IN-JH,Jharkhand,JH,Jharkhand,,58.48,76.0,19.0
+IN-KA,Karnataka,KA,Karnataka,Karnataka North,46.62,62.75,17.1
+IN-KL,Kerala,KL,Kerala,,30.34,46.9,18.83
+IN-LA,Ladakh,LA,Ladakh,,33.25,44.6,12.03
+IN-LD,Lakshadweep,LD,Kerala,,30.34,46.9,18.83
+IN-MP,Madhya Pradesh,MP,Madhya Pradesh,,48.45,60.4,16.33
+IN-MH,Maharashtra,MH,Maharashtra,Maharashtra East; Maharashtra West,48.64,63.83,16.71
+IN-MN,Manipur,MN,Manipur,,34.2,48.1,14.8
+IN-ML,Meghalaya,ML,Meghalaya,,43.84,57.1,15.44
+IN-MZ,Mizoram,MZ,Mizoram,,33.56,47.5,13.65
+IN-DL,NCT of Delhi,DL,Delhi,,26.02,33.3,12.32
+IN-NL,Nagaland,NL,Nagaland,,39.51,54.4,14.19
+IN-OD,Odisha,OD,Odisha,,47.43,63.1,16.47
+IN-PY,Puducherry,PY,Tamil Nadu,,31.28,43.0,14.38
+IN-PB,Punjab,PB,Punjab,,21.81,29.9,11.16
+IN-RJ,Rajasthan,RJ,Rajasthan,Rajasthan East; Rajasthan West,45.06,58.4,14.93
+IN-SK,Sikkim,SK,Sikkim,,29.65,40.3,14.24
+IN-TN,Tamil Nadu,TN,Tamil Nadu,,31.28,43.0,14.38
+IN-TS,Telangana,TS,Telangana,,41.63,53.1,15.98
+IN-TR,Tripura,TR,Tripura,,42.15,58.5,15.38
+IN-UP,Uttar Pradesh,UP,Uttar Pradesh,Uttar Pradesh East; Uttar Pradesh West,44.85,60.27,15.95
+IN-UK,Uttarakhand,UK,Uttarakhand,,35.34,46.5,13.52
+IN-WB,West Bengal,WB,West Bengal,,41.34,58.5,16.05

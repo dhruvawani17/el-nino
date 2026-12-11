@@ -1,5 +1,11 @@
 import { useState, useEffect } from 'react';
-import { getRegions, get3YearForecast } from '../api';
+import { getRegions, get3YearForecast, type ForecastScenario } from '../api';
+
+const FORECAST_SCENARIOS: { id: ForecastScenario; label: string; desc: string }[] = [
+  { id: 'la_nina_rebound', label: 'La Niña Rebound', desc: '2027 decay → 2028 La Niña surge → 2029 neutral' },
+  { id: 'neutral_equilibrium', label: 'ENSO-Neutral', desc: 'Gradual normalization to steady monsoon baseline' },
+  { id: 'prolonged_el_nino', label: 'Prolonged El Niño', desc: 'Persistent warm anomaly & delayed recovery' },
+];
 
 interface RegionProfile {
   avg_risk_score: number;
@@ -101,6 +107,7 @@ export default function ForecastPage({ initialRegion }: ForecastPageProps) {
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState<'all' | '2027' | '2028' | '2029'>('all');
   const [chartMetric, setChartMetric] = useState<'risk' | 'rainfall' | 'crops' | 'mortality'>('risk');
+  const [scenario, setScenario] = useState<ForecastScenario>('la_nina_rebound');
 
   // Load regions on mount
   useEffect(() => {
@@ -115,23 +122,65 @@ export default function ForecastPage({ initialRegion }: ForecastPageProps) {
       .catch(() => {});
   }, [initialRegion]);
 
-  // Load forecast whenever selectedRegion changes
-  useEffect(() => {
-    if (!selectedRegion) return;
-    loadForecast(selectedRegion);
-  }, [selectedRegion]);
-
-  const loadForecast = async (reg: string) => {
+  const loadForecast = async (reg: string, sc: ForecastScenario = scenario) => {
     setLoading(true);
     setError('');
     try {
-      const data = await get3YearForecast(reg);
+      const data = await get3YearForecast(reg, sc);
       setForecast(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to generate 3-year forecast');
     } finally {
       setLoading(false);
     }
+  };
+
+  // Load forecast whenever selectedRegion or scenario changes
+  useEffect(() => {
+    if (!selectedRegion) return;
+    loadForecast(selectedRegion, scenario);
+  }, [selectedRegion, scenario]);
+
+  const handleExportForecastCsv = () => {
+    if (!forecast) return;
+    const rows = [
+      ['year', 'phase', 'risk_score', 'risk_category', 'oni_value', 'rainfall_deviation', 'drought_index', 'crop_production_index', 'agricultural_loss_pct', 'malnutrition_pct', 'food_security_index', 'infant_mortality_rate'].join(','),
+      [
+        forecast.base_year,
+        'Active El Niño Baseline',
+        forecast.base_2026.prediction.risk_score,
+        forecast.base_2026.prediction.risk_category,
+        forecast.base_2026.metrics.oni_value,
+        forecast.base_2026.metrics.rainfall_deviation,
+        forecast.base_2026.metrics.drought_index,
+        forecast.base_2026.metrics.crop_production_index,
+        forecast.base_2026.metrics.agricultural_loss_pct,
+        forecast.base_2026.metrics.malnutrition_pct,
+        forecast.base_2026.metrics.food_security_index,
+        forecast.base_2026.metrics.infant_mortality_rate,
+      ].join(','),
+      ...forecast.yearly_projections.map((p) => [
+        p.year,
+        `"${p.phase}"`,
+        p.risk_score,
+        p.risk_category,
+        p.metrics.oni_value,
+        p.metrics.rainfall_deviation,
+        p.metrics.drought_index,
+        p.metrics.crop_production_index,
+        p.metrics.agricultural_loss_pct,
+        p.metrics.malnutrition_pct,
+        p.metrics.food_security_index,
+        p.metrics.infant_mortality_rate,
+      ].join(',')),
+    ];
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${forecast.region.toLowerCase().replace(/\s+/g, '_')}_3yr_forecast_${scenario}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const filteredRegions = Object.entries(regions)
@@ -172,6 +221,33 @@ export default function ForecastPage({ initialRegion }: ForecastPageProps) {
               Select any Indian state to evaluate multi-year post-El Niño dynamics. The trained ML model predicts annual risk, 
               rainfall deviations, crop productivity, and child mortality indices.
             </p>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-1.5 bg-[#F5F5F7] p-1 rounded-xl border border-[#E5E5EA]">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#6F6F6F] px-2">ENSO Scenario:</span>
+                {FORECAST_SCENARIOS.map((sc) => (
+                  <button
+                    key={sc.id}
+                    onClick={() => setScenario(sc.id)}
+                    title={sc.desc}
+                    className={`px-3 py-1.5 text-xs rounded-lg font-medium transition-all cursor-pointer ${
+                      scenario === sc.id ? 'bg-black text-white shadow-xs' : 'text-[#6F6F6F] hover:text-black'
+                    }`}
+                    style={{ fontFamily: interFont }}
+                  >
+                    {sc.label}
+                  </button>
+                ))}
+              </div>
+              {forecast && (
+                <button
+                  onClick={handleExportForecastCsv}
+                  className="px-3.5 py-1.5 text-xs font-medium rounded-xl border border-[#E5E5EA] bg-white hover:bg-[#F5F5F7] text-[#1D1D1F] transition-colors cursor-pointer"
+                  style={{ fontFamily: interFont }}
+                >
+                  ↓ Export Forecast CSV
+                </button>
+              )}
+            </div>
           </div>
 
 
@@ -296,26 +372,35 @@ export default function ForecastPage({ initialRegion }: ForecastPageProps) {
             {/* Multi-Sector Stat Strip */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-6 mt-6">
               <div className="bg-white/5 rounded-2xl p-4 border border-white/10">
-                <span className="text-xs text-white/60 block">🌧️ Rainfall Recovery</span>
+                <span className="text-xs text-white/60 block">🌧️ Rainfall Outlook (2028)</span>
                 <div className="flex items-baseline gap-2 mt-1">
                   <span className="text-2xl font-bold">
-                    {forecast.yearly_projections[1].metrics.rainfall_deviation > 0 ? '+' : ''}
+                    {forecast.yearly_projections[1].metrics.rainfall_deviation >= 0 ? '+' : ''}
                     {(forecast.yearly_projections[1].metrics.rainfall_deviation * 100).toFixed(1)}%
                   </span>
-                  <span className="text-xs text-emerald-400">Surplus by 2028</span>
+                  <span className={`text-xs ${forecast.yearly_projections[1].metrics.rainfall_deviation >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                    {forecast.yearly_projections[1].metrics.rainfall_deviation >= 0 ? 'Surplus by 2028' : 'Deficit in 2028'}
+                  </span>
                 </div>
-                <span className="text-[11px] text-white/40 block mt-1">From {(forecast.base_2026.metrics.rainfall_deviation * 100).toFixed(1)}% deficit in 2026</span>
+                <span className="text-[11px] text-white/40 block mt-1">From {(forecast.base_2026.metrics.rainfall_deviation * 100).toFixed(1)}% in 2026</span>
               </div>
 
               <div className="bg-white/5 rounded-2xl p-4 border border-white/10">
                 <span className="text-xs text-white/60 block">🌾 Crop Production Index</span>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-2xl font-bold">{forecast.yearly_projections[1].metrics.crop_production_index}</span>
-                  <span className="text-xs text-emerald-400">
-                    +{(forecast.yearly_projections[1].metrics.crop_production_index - forecast.base_2026.metrics.crop_production_index).toFixed(1)} pts
-                  </span>
-                </div>
-                <span className="text-[11px] text-white/40 block mt-1">Losses drop to {forecast.yearly_projections[1].metrics.agricultural_loss_pct}%</span>
+                {(() => {
+                  const cropDiff = forecast.yearly_projections[1].metrics.crop_production_index - forecast.base_2026.metrics.crop_production_index;
+                  return (
+                    <>
+                      <div className="flex items-baseline gap-2 mt-1">
+                        <span className="text-2xl font-bold">{forecast.yearly_projections[1].metrics.crop_production_index}</span>
+                        <span className={`text-xs ${cropDiff >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                          {cropDiff >= 0 ? '+' : ''}{cropDiff.toFixed(1)} pts
+                        </span>
+                      </div>
+                      <span className="text-[11px] text-white/40 block mt-1">Ag losses at {forecast.yearly_projections[1].metrics.agricultural_loss_pct}%</span>
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="bg-white/5 rounded-2xl p-4 border border-white/10">
@@ -579,10 +664,25 @@ export default function ForecastPage({ initialRegion }: ForecastPageProps) {
               });
 
               const pathD = pts.reduce((acc, p, i) => `${acc} ${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`, '');
+              const areaD = `${pathD} L ${pts[pts.length - 1].x} ${P.top + cH} L ${pts[0].x} ${P.top + cH} Z`;
+              const zeroY = yMin < 0 && yMax > 0 ? P.top + cH - ((0 - yMin) / (yMax - yMin)) * cH : null;
+              const gradId = `traj-grad-${chartMetric}`;
+
+              const formatVal = (v: number) => {
+                if (chartMetric === 'rainfall') return `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
+                return v.toFixed(1);
+              };
 
               return (
                 <div className="w-full overflow-x-auto">
-                  <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[600px] h-52">
+                  <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[600px] h-56">
+                    <defs>
+                      <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor={lineColor} stopOpacity="0.18" />
+                        <stop offset="100%" stopColor={lineColor} stopOpacity="0.01" />
+                      </linearGradient>
+                    </defs>
+
                     {/* Horizontal grid lines */}
                     {[0, 0.25, 0.5, 0.75, 1].map((pct) => {
                       const y = P.top + cH * pct;
@@ -597,30 +697,50 @@ export default function ForecastPage({ initialRegion }: ForecastPageProps) {
                       );
                     })}
 
+                    {/* Zero baseline reference for Rainfall Deviation */}
+                    {zeroY !== null && chartMetric === 'rainfall' && (
+                      <g>
+                        <line x1={P.left} y1={zeroY} x2={W - P.right} y2={zeroY} stroke="#9CA3AF" strokeWidth={1.25} strokeDasharray="6 4" />
+                        <text x={W - P.right + 4} y={zeroY + 3} textAnchor="start" className="text-[9px] fill-[#6B7280] font-medium" style={{ fontFamily: interFont }}>
+                          Normal (0%)
+                        </text>
+                      </g>
+                    )}
+
+                    {/* Area fill */}
+                    <path d={areaD} fill={`url(#${gradId})`} />
+
                     {/* Chart Line */}
                     <path d={pathD} fill="none" stroke={lineColor} strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />
 
                     {/* Data Points */}
                     {pts.map((p) => (
                       <g key={p.year}>
-                        <circle cx={p.x} cy={p.y} r={6} fill="#FFFFFF" stroke={lineColor} strokeWidth={3} />
+                        <circle
+                          cx={p.x}
+                          cy={p.y}
+                          r={p.year === 2026 ? 7 : 6}
+                          fill={p.year === 2026 ? lineColor : '#FFFFFF'}
+                          stroke={lineColor}
+                          strokeWidth={3}
+                        />
                         <text
                           x={p.x}
-                          y={p.y - 12}
+                          y={p.y - 13}
                           textAnchor="middle"
                           className="text-[11px] font-bold fill-[#1D1D1F]"
                           style={{ fontFamily: interFont }}
                         >
-                          {p.val.toFixed(1)}
+                          {formatVal(p.val)}
                         </text>
                         <text
                           x={p.x}
-                          y={P.top + cH + 20}
+                          y={P.top + cH + 22}
                           textAnchor="middle"
                           className={`text-xs ${p.year === 2026 ? 'fill-rose-600 font-semibold' : 'fill-[#86868B]'}`}
                           style={{ fontFamily: interFont }}
                         >
-                          {p.year} {p.year === 2026 ? '(El Niño)' : ''}
+                          {p.year} {p.year === 2026 ? '(El Niño)' : '(Forecast)'}
                         </text>
                       </g>
                     ))}

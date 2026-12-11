@@ -16,6 +16,9 @@ GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
 
 _artifacts = None
 _dataset = None
+_baseline_medians = None
+_forecast_cache = {}
+MAX_FORECAST_CACHE = 200
 
 MODEL_DIR = Path(__file__).parent / "model"
 
@@ -24,13 +27,18 @@ _thresholds_cache = None
 
 
 def _load():
-    global _artifacts, _dataset, _thresholds_cache
+    global _artifacts, _dataset, _thresholds_cache, _baseline_medians
     if _artifacts:
         return
     with open(MODEL_DIR / "model.pkl", "rb") as f:
         _artifacts = pickle.load(f)
     _dataset = pd.read_csv(MODEL_DIR / "full.csv")
     _thresholds_cache = None
+    _baseline_medians = {
+        col: float(_dataset[col].median())
+        for col in _artifacts["feature_columns"]
+        if col not in ("region_enc", "year") and col in _dataset.columns
+    }
 
 
 def _get_thresholds():
@@ -94,21 +102,40 @@ def _predict(inp):
         elif fn == "year":
             vec.append(year)
         else:
-            vec.append(inp.get(fn, defaults.get(fn, 0)))
-    score = float(model.predict(np.array([vec]))[0])
+            vec.append(float(inp.get(fn, defaults.get(fn, 0))))
+    vec_arr = np.array([vec], dtype=float)
+    score = float(model.predict(vec_arr)[0])
     score = max(0.0, min(100.0, score))
+
+    # Per-prediction local attribution via single-feature baseline replacement
+    # (zero extra dependencies, 100% Vercel-compatible)
+    active_indices = [i for i, fn in enumerate(fnames) if fn not in ("region_enc", "year")]
+    if active_indices and _baseline_medians:
+        perturbed = np.repeat(vec_arr, len(active_indices), axis=0)
+        for row_idx, col_idx in enumerate(active_indices):
+            fn = fnames[col_idx]
+            perturbed[row_idx, col_idx] = _baseline_medians.get(fn, vec_arr[0, col_idx])
+        perturbed_scores = model.predict(perturbed)
+        raw_impacts = [score - float(ps) for ps in perturbed_scores]
+        abs_total = sum(abs(x) for x in raw_impacts)
+    else:
+        raw_impacts = [0.0] * len(active_indices)
+        abs_total = 0.0
+
     contribs = []
-    for fn in fnames:
-        if fn in ("region_enc", "year"):
-            continue
-        val = inp.get(fn, defaults.get(fn, 0))
+    for idx_pos, col_idx in enumerate(active_indices):
+        fn = fnames[col_idx]
+        val = vec_arr[0, col_idx]
+        impact = raw_impacts[idx_pos]
+        local_share = (abs(impact) / abs_total) if abs_total > 1e-6 else float(fimp.get(fn, 0))
         contribs.append({
             "feature": fn,
             "display_name": _artifacts["feature_descriptions"].get(fn, fn),
             "value": round(float(val), 3),
-            "importance": round(float(fimp.get(fn, 0)), 4),
+            "importance": round(float(local_share), 4),
+            "impact": round(float(impact), 2),
         })
-    contribs.sort(key=lambda x: x["importance"], reverse=True)
+    contribs.sort(key=lambda x: abs(x["impact"]) if abs_total > 1e-6 else x["importance"], reverse=True)
     grouped = {}
     for g, gf in FEAT_GROUPS.items():
         items = [c for c in contribs if c["feature"] in gf]
@@ -146,8 +173,33 @@ def _region_defaults(region):
     }
 
 
-def _build_3yr_projections(region):
+SCENARIO_CONFIGS = {
+    "la_nina_rebound": {
+        "label": "La Niña Monsoon Rebound",
+        "2027": {"phase": "Post-El Niño Decay / Transition", "oni": -0.2, "rain_w": 0.35, "rain_shift": 0.0, "temp_w": 0.35, "drought_w": 0.4, "crop_w": 0.4, "loss_w": 0.45, "mal_w": 0.85, "imr_w": 0.88, "sec_w": 0.5, "stunt_w": 0.92},
+        "2028": {"phase": "La Niña Monsoon Rebound", "oni": -0.8, "rain_offset": 0.12, "temp": -0.05, "drought": -0.25, "crop_mult": 1.10, "yield_mult": 1.12, "loss_mult": 0.6, "mal_mult": 0.92, "imr_mult": 0.93, "sec_mult": 1.15, "stunt_mult": 0.94},
+        "2029": {"phase": "ENSO-Neutral Equilibrium", "oni": -0.1, "rain_offset": 0.02, "temp": 0.15, "drought": 0.05, "crop_mult": 1.03, "yield_mult": 1.04, "loss_mult": 0.85, "mal_mult": 0.88, "imr_mult": 0.89, "sec_mult": 1.08, "stunt_mult": 0.91},
+    },
+    "neutral_equilibrium": {
+        "label": "ENSO-Neutral Stabilization",
+        "2027": {"phase": "Gradual ENSO Normalization", "oni": 0.3, "rain_w": 0.55, "rain_shift": -0.02, "temp_w": 0.55, "drought_w": 0.6, "crop_w": 0.55, "loss_w": 0.6, "mal_w": 0.9, "imr_w": 0.92, "sec_w": 0.65, "stunt_w": 0.95},
+        "2028": {"phase": "ENSO-Neutral Baseline", "oni": 0.0, "rain_offset": 0.0, "temp": 0.2, "drought": 0.1, "crop_mult": 1.0, "yield_mult": 1.0, "loss_mult": 0.95, "mal_mult": 0.96, "imr_mult": 0.96, "sec_mult": 1.02, "stunt_mult": 0.96},
+        "2029": {"phase": "Steady Monsoon Equilibrium", "oni": 0.0, "rain_offset": 0.01, "temp": 0.18, "drought": 0.08, "crop_mult": 1.02, "yield_mult": 1.02, "loss_mult": 0.9, "mal_mult": 0.93, "imr_mult": 0.94, "sec_mult": 1.04, "stunt_mult": 0.94},
+    },
+    "prolonged_el_nino": {
+        "label": "Prolonged El Niño Stress",
+        "2027": {"phase": "Persistent El Niño Stress", "oni": 1.2, "rain_w": 0.8, "rain_shift": -0.05, "temp_w": 0.85, "drought_w": 0.85, "crop_w": 0.75, "loss_w": 0.85, "mal_w": 0.98, "imr_w": 0.98, "sec_w": 0.85, "stunt_w": 0.99},
+        "2028": {"phase": "Secondary Warm Anomaly", "oni": 0.9, "rain_offset": -0.10, "temp": 0.55, "drought": 0.55, "crop_mult": 0.91, "yield_mult": 0.92, "loss_mult": 1.25, "mal_mult": 1.05, "imr_mult": 1.04, "sec_mult": 0.92, "stunt_mult": 1.03},
+        "2029": {"phase": "Delayed Neutral Transition", "oni": 0.3, "rain_offset": -0.03, "temp": 0.35, "drought": 0.25, "crop_mult": 0.97, "yield_mult": 0.98, "loss_mult": 1.05, "mal_mult": 0.98, "imr_mult": 0.98, "sec_mult": 0.98, "stunt_mult": 0.99},
+    },
+}
+
+
+def _build_3yr_projections(region, scenario="la_nina_rebound"):
     _load()
+    if scenario not in SCENARIO_CONFIGS:
+        scenario = "la_nina_rebound"
+    cfg = SCENARIO_CONFIGS[scenario]
     base_2026 = _region_defaults(region)
     if not base_2026:
         return None
@@ -162,61 +214,65 @@ def _build_3yr_projections(region):
     hist_stunt_mean = float(rd["stunting_pct"].mean())
     hist_yield_mean = float(rd["crop_yield_tons_ha"].mean())
 
-    # 2027: Post-El Niño Transition / Decay
+    c27 = cfg["2027"]
     p27 = dict(base_2026)
     p27["year"] = 2027
-    p27["oni_value"] = -0.2
-    p27["rainfall_deviation"] = round(base_2026["rainfall_deviation"] * 0.35 + hist_rain_mean * 0.65, 3)
-    p27["temperature_anomaly"] = round(max(0.1, base_2026["temperature_anomaly"] * 0.35), 3)
-    p27["drought_index"] = round(max(0.0, base_2026["drought_index"] * 0.4), 3)
-    p27["crop_production_index"] = round(base_2026["crop_production_index"] * 0.4 + hist_crop_mean * 0.6, 1)
-    p27["crop_yield_tons_ha"] = round(base_2026["crop_yield_tons_ha"] * 0.4 + hist_yield_mean * 0.6, 2)
-    p27["agricultural_loss_pct"] = round(base_2026["agricultural_loss_pct"] * 0.45 + hist_loss_mean * 0.55, 1)
-    p27["malnutrition_pct"] = round(base_2026["malnutrition_pct"] * 0.85 + hist_mal_mean * 0.15, 1)
-    p27["infant_mortality_rate"] = round(base_2026["infant_mortality_rate"] * 0.88 + hist_imr_mean * 0.12, 1)
-    p27["food_security_index"] = round(base_2026["food_security_index"] * 0.5 + hist_sec_mean * 0.5, 1)
-    p27["stunting_pct"] = round(base_2026["stunting_pct"] * 0.92 + hist_stunt_mean * 0.08, 1)
+    p27["oni_value"] = c27["oni"]
+    p27["rainfall_deviation"] = round(base_2026["rainfall_deviation"] * c27["rain_w"] + hist_rain_mean * (1 - c27["rain_w"]) + c27["rain_shift"], 3)
+    p27["temperature_anomaly"] = round(max(0.1, base_2026["temperature_anomaly"] * c27["temp_w"]), 3)
+    p27["drought_index"] = round(max(0.0, base_2026["drought_index"] * c27["drought_w"]), 3)
+    p27["crop_production_index"] = round(base_2026["crop_production_index"] * c27["crop_w"] + hist_crop_mean * (1 - c27["crop_w"]), 1)
+    p27["crop_yield_tons_ha"] = round(base_2026["crop_yield_tons_ha"] * c27["crop_w"] + hist_yield_mean * (1 - c27["crop_w"]), 2)
+    p27["agricultural_loss_pct"] = round(base_2026["agricultural_loss_pct"] * c27["loss_w"] + hist_loss_mean * (1 - c27["loss_w"]), 1)
+    p27["malnutrition_pct"] = round(base_2026["malnutrition_pct"] * c27["mal_w"] + hist_mal_mean * (1 - c27["mal_w"]), 1)
+    p27["infant_mortality_rate"] = round(base_2026["infant_mortality_rate"] * c27["imr_w"] + hist_imr_mean * (1 - c27["imr_w"]), 1)
+    p27["food_security_index"] = round(base_2026["food_security_index"] * c27["sec_w"] + hist_sec_mean * (1 - c27["sec_w"]), 1)
+    p27["stunting_pct"] = round(base_2026["stunting_pct"] * c27["stunt_w"] + hist_stunt_mean * (1 - c27["stunt_w"]), 1)
     pred27 = _predict(p27)
 
-    # 2028: La Niña Monsoon Surge
+    c28 = cfg["2028"]
     p28 = dict(p27)
     p28["year"] = 2028
-    p28["oni_value"] = -0.8
-    p28["rainfall_deviation"] = round(max(0.06, hist_rain_mean + 0.12), 3)
-    p28["temperature_anomaly"] = round(-0.05, 3)
-    p28["drought_index"] = round(-0.25, 3)
-    p28["crop_production_index"] = round(max(105.0, hist_crop_mean * 1.10), 1)
-    p28["crop_yield_tons_ha"] = round(hist_yield_mean * 1.12, 2)
-    p28["agricultural_loss_pct"] = round(min(6.5, hist_loss_mean * 0.6), 1)
-    p28["malnutrition_pct"] = round(hist_mal_mean * 0.92, 1)
-    p28["infant_mortality_rate"] = round(hist_imr_mean * 0.93, 1)
-    p28["food_security_index"] = round(min(98.0, hist_sec_mean * 1.15), 1)
-    p28["stunting_pct"] = round(hist_stunt_mean * 0.94, 1)
+    p28["oni_value"] = c28["oni"]
+    p28["rainfall_deviation"] = round(hist_rain_mean + c28["rain_offset"], 3)
+    if scenario == "la_nina_rebound":
+        p28["rainfall_deviation"] = round(max(0.06, hist_rain_mean + c28["rain_offset"]), 3)
+    p28["temperature_anomaly"] = round(c28["temp"], 3)
+    p28["drought_index"] = round(c28["drought"], 3)
+    p28["crop_production_index"] = round(max(105.0, hist_crop_mean * c28["crop_mult"]) if scenario == "la_nina_rebound" else hist_crop_mean * c28["crop_mult"], 1)
+    p28["crop_yield_tons_ha"] = round(hist_yield_mean * c28["yield_mult"], 2)
+    p28["agricultural_loss_pct"] = round(min(6.5, hist_loss_mean * c28["loss_mult"]) if scenario == "la_nina_rebound" else hist_loss_mean * c28["loss_mult"], 1)
+    p28["malnutrition_pct"] = round(hist_mal_mean * c28["mal_mult"], 1)
+    p28["infant_mortality_rate"] = round(hist_imr_mean * c28["imr_mult"], 1)
+    p28["food_security_index"] = round(min(98.0, hist_sec_mean * c28["sec_mult"]), 1)
+    p28["stunting_pct"] = round(hist_stunt_mean * c28["stunt_mult"], 1)
     pred28 = _predict(p28)
 
-    # 2029: Baseline Stabilization / Neutral ENSO
+    c29 = cfg["2029"]
     p29 = dict(p28)
     p29["year"] = 2029
-    p29["oni_value"] = -0.1
-    p29["rainfall_deviation"] = round(hist_rain_mean + 0.02, 3)
-    p29["temperature_anomaly"] = round(0.15, 3)
-    p29["drought_index"] = round(0.05, 3)
-    p29["crop_production_index"] = round(hist_crop_mean * 1.03, 1)
-    p29["crop_yield_tons_ha"] = round(hist_yield_mean * 1.04, 2)
-    p29["agricultural_loss_pct"] = round(hist_loss_mean * 0.85, 1)
-    p29["malnutrition_pct"] = round(hist_mal_mean * 0.88, 1)
-    p29["infant_mortality_rate"] = round(hist_imr_mean * 0.89, 1)
-    p29["food_security_index"] = round(hist_sec_mean * 1.08, 1)
-    p29["stunting_pct"] = round(hist_stunt_mean * 0.91, 1)
+    p29["oni_value"] = c29["oni"]
+    p29["rainfall_deviation"] = round(hist_rain_mean + c29["rain_offset"], 3)
+    p29["temperature_anomaly"] = round(c29["temp"], 3)
+    p29["drought_index"] = round(c29["drought"], 3)
+    p29["crop_production_index"] = round(hist_crop_mean * c29["crop_mult"], 1)
+    p29["crop_yield_tons_ha"] = round(hist_yield_mean * c29["yield_mult"], 2)
+    p29["agricultural_loss_pct"] = round(hist_loss_mean * c29["loss_mult"], 1)
+    p29["malnutrition_pct"] = round(hist_mal_mean * c29["mal_mult"], 1)
+    p29["infant_mortality_rate"] = round(hist_imr_mean * c29["imr_mult"], 1)
+    p29["food_security_index"] = round(min(98.0, hist_sec_mean * c29["sec_mult"]), 1)
+    p29["stunting_pct"] = round(hist_stunt_mean * c29["stunt_mult"], 1)
     pred29 = _predict(p29)
 
     return {
+        "scenario": scenario,
+        "scenario_label": cfg["label"],
         "base_2026": base_2026,
         "base_pred_2026": _predict(base_2026),
         "projections": [
-            {"year": 2027, "phase": "Post-El Niño Decay / Transition", "input_data": p27, "prediction": pred27},
-            {"year": 2028, "phase": "La Niña Monsoon Rebound", "input_data": p28, "prediction": pred28},
-            {"year": 2029, "phase": "ENSO-Neutral Equilibrium", "input_data": p29, "prediction": pred29},
+            {"year": 2027, "phase": c27["phase"], "input_data": p27, "prediction": pred27},
+            {"year": 2028, "phase": c28["phase"], "input_data": p28, "prediction": pred28},
+            {"year": 2029, "phase": c29["phase"], "input_data": p29, "prediction": pred29},
         ],
     }
 
@@ -359,7 +415,7 @@ Return a comprehensive, well-structured JSON with the following exact keys:
     return _fallback_llm_analysis(region, forecast_data)
 
 
-def _generate_3yr_forecast(region):
+def _generate_3yr_forecast(region, scenario="la_nina_rebound"):
     _load()
     if region not in _artifacts["regions"]:
         matches = [r for r in _artifacts["regions"] if r.lower() == region.lower()]
@@ -368,14 +424,23 @@ def _generate_3yr_forecast(region):
         else:
             return None
 
-    forecast_data = _build_3yr_projections(region)
+    if scenario not in SCENARIO_CONFIGS:
+        scenario = "la_nina_rebound"
+
+    cache_key = (region, scenario)
+    if cache_key in _forecast_cache:
+        return _forecast_cache[cache_key]
+
+    forecast_data = _build_3yr_projections(region, scenario=scenario)
     if not forecast_data:
         return None
 
     llm_result = _call_groq_llm(region, forecast_data)
 
-    return {
+    result = {
         "region": region,
+        "scenario": forecast_data["scenario"],
+        "scenario_label": forecast_data["scenario_label"],
         "base_year": 2026,
         "forecast_years": [2027, 2028, 2029],
         "base_2026": {
@@ -395,6 +460,40 @@ def _generate_3yr_forecast(region):
         ],
         "llm_analysis": llm_result,
     }
+    if len(_forecast_cache) >= MAX_FORECAST_CACHE:
+        _forecast_cache.clear()
+    _forecast_cache[cache_key] = result
+    return result
+
+
+def _year_snapshot(year):
+    _load()
+    yd = _dataset[_dataset["year"] == int(year)]
+    if len(yd) == 0:
+        return None
+    regions_map = {}
+    for _, r in yd.iterrows():
+        regions_map[str(r["region"])] = {
+            "year": int(r["year"]),
+            "oni_value": round(float(r["oni_value"]), 2),
+            "rainfall_deviation": round(float(r["rainfall_deviation"]), 3),
+            "temperature_anomaly": round(float(r["temperature_anomaly"]), 3),
+            "drought_index": round(float(r["drought_index"]), 3),
+            "crop_production_index": round(float(r["crop_production_index"]), 1),
+            "crop_yield_tons_ha": round(float(r["crop_yield_tons_ha"]), 2),
+            "agricultural_loss_pct": round(float(r["agricultural_loss_pct"]), 1),
+            "irrigation_coverage_pct": round(float(r["irrigation_coverage_pct"]), 1),
+            "malnutrition_pct": round(float(r["malnutrition_pct"]), 1),
+            "food_security_index": round(float(r["food_security_index"]), 1),
+            "infant_mortality_rate": round(float(r["infant_mortality_rate"]), 1),
+            "stunting_pct": round(float(r["stunting_pct"]), 1),
+            "risk_score": round(float(r["risk_score"]), 1),
+        }
+    return {
+        "year": int(year),
+        "oni_value": round(float(yd["oni_value"].iloc[0]), 2),
+        "regions": regions_map,
+    }
 
 
 class handler(BaseHTTPRequestHandler):
@@ -409,7 +508,13 @@ class handler(BaseHTTPRequestHandler):
 
     def _json_body(self):
         l = int(self.headers.get("Content-Length", 0))
-        return json.loads(self.rfile.read(l)) if l else {}
+        if not l:
+            return {}
+        try:
+            data = json.loads(self.rfile.read(l))
+            return data if isinstance(data, dict) else None
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return None
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -450,10 +555,22 @@ class handler(BaseHTTPRequestHandler):
             from urllib.parse import parse_qs
             qs = parse_qs(parsed_url.query)
             region = qs.get("region", ["Bihar"])[0]
-            data = _generate_3yr_forecast(region)
+            scenario = qs.get("scenario", ["la_nina_rebound"])[0]
+            data = _generate_3yr_forecast(region, scenario=scenario)
             if not data:
                 return self._send(404, {"error": f"Region {region} not found"})
             return self._send(200, data)
+        if path == "/year-snapshot":
+            from urllib.parse import parse_qs
+            qs = parse_qs(parsed_url.query)
+            try:
+                year = int(qs.get("year", ["2026"])[0])
+            except ValueError:
+                return self._send(400, {"error": "Invalid year parameter"})
+            snap = _year_snapshot(year)
+            if not snap:
+                return self._send(404, {"error": f"No data for year {year}"})
+            return self._send(200, snap)
         if path == "/features":
             _load()
             return self._send(200, {
@@ -482,11 +599,16 @@ class handler(BaseHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path.replace("/api", "")
         body = self._json_body()
+        if body is None:
+            return self._send(400, {"error": "Invalid JSON request body"})
         if path == "/predict":
+            if not body.get("region"):
+                return self._send(400, {"error": "Missing required field: region"})
             return self._send(200, {"region": body["region"], "year": body.get("year", 2026), "prediction": _predict(body)})
         if path == "/forecast-3yr":
             region = body.get("region", "Bihar")
-            data = _generate_3yr_forecast(region)
+            scenario = body.get("scenario", "la_nina_rebound")
+            data = _generate_3yr_forecast(region, scenario=scenario)
             if not data:
                 return self._send(404, {"error": f"Region {region} not found"})
             return self._send(200, data)
@@ -502,13 +624,17 @@ class handler(BaseHTTPRequestHandler):
                 "changes": [{"feature": k, "old": base.get(k), "new": v} for k, v in mods.items()],
             })
         if path == "/compare":
+            _load()
             regions = body.get("regions", [])
-            year = body.get("year", 2026)
+            year = int(body.get("year", 2026))
+            snap = _year_snapshot(year)
+            snap_regions = snap["regions"] if snap else {}
             results = []
             for r in regions:
-                d = _region_defaults(r)
+                d = dict(snap_regions[r]) if r in snap_regions else _region_defaults(r)
                 if not d:
                     continue
+                d["region"] = r
                 d["year"] = year
                 results.append({"region": r, "prediction": _predict(d), "input_data": d})
             results.sort(key=lambda x: x["prediction"]["risk_score"], reverse=True)
@@ -518,19 +644,25 @@ class handler(BaseHTTPRequestHandler):
                              "risk_category": r["prediction"]["risk_category"]} for i, r in enumerate(results)],
             })
         if path == "/early-warning":
-            threshold = body.get("threshold", 33)
+            _load()
+            threshold = float(body.get("threshold", 33))
+            year = int(body.get("year", 2026))
+            snap = _year_snapshot(year)
+            snap_regions = snap["regions"] if snap else {}
             warnings = []
             for r in _artifacts["regions"]:
-                d = _region_defaults(r)
+                d = dict(snap_regions[r]) if r in snap_regions else _region_defaults(r)
                 if not d:
                     continue
+                d["region"] = r
+                d["year"] = year
                 pred = _predict(d)
                 if pred["risk_score"] >= threshold:
                     warnings.append({"region": r, "risk_score": pred["risk_score"],
                                      "risk_category": pred["risk_category"],
                                      "top_factor": pred["contributions"][0] if pred["contributions"] else None})
             warnings.sort(key=lambda x: x["risk_score"], reverse=True)
-            return self._send(200, {"threshold": threshold, "total_warnings": len(warnings), "warnings": warnings})
+            return self._send(200, {"threshold": threshold, "year": year, "total_warnings": len(warnings), "warnings": warnings})
         return self._send(404, {"error": "Not found"})
 
     def log_message(self, fmt, *args):

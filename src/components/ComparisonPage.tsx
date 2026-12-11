@@ -20,12 +20,13 @@ interface CompResult {
 
 export default function ComparisonPage() {
   const [allRegions, setAllRegions] = useState<string[]>([]);
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<string[]>(['Bihar', 'Jharkhand', 'Punjab']);
   const [result, setResult] = useState<{ comparison: CompResult[]; ranking: RankedRegion[] } | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     getRegions().then((d) => setAllRegions(Object.keys(d.regions))).catch(() => {});
+    compareRegions(['Bihar', 'Jharkhand', 'Punjab']).then(setResult).catch(() => {});
   }, []);
 
   const toggle = (r: string) => {

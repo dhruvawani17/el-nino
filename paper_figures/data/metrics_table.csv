@@ -1,8 +1,8 @@
 Protocol,Model,MAE,RMSE,R2
-Random (80/20),Mean Baseline,6.228,7.6,-0.022
-Random (80/20),Ridge (alpha=1),1.647,2.06,0.925
-Random (80/20),Gradient Boosting (Retrained),0.739,1.18,0.975
-Random (80/20),Gradient Boosting (Stored),0.728,1.179,0.975
-Chronological (1981-2015 / 2016-2026),Mean Baseline,8.318,9.892,-0.085
-Chronological (1981-2015 / 2016-2026),Ridge (alpha=1),1.701,2.179,0.947
-Chronological (1981-2015 / 2016-2026),Gradient Boosting (Retrained),4.426,6.903,0.472
+Random (80/20),Mean Baseline,10.010,12.798,-0.003
+Random (80/20),Ridge (alpha=1),0.801,1.011,0.994
+Random (80/20),Gradient Boosting (Retrained),0.801,1.094,0.993
+Random (80/20),Gradient Boosting (Stored),0.791,1.077,0.993
+Chronological (1981-2015 / 2016-2026),Mean Baseline,9.348,11.872,-0.007
+Chronological (1981-2015 / 2016-2026),Ridge (alpha=1),0.781,0.987,0.993
+Chronological (1981-2015 / 2016-2026),Gradient Boosting (Retrained),0.736,1.007,0.993

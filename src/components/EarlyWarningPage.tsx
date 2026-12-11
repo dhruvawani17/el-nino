@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { earlyWarning } from '../api';
 
 interface Warning {
@@ -10,17 +10,22 @@ interface Warning {
 
 export default function EarlyWarningPage() {
   const [threshold, setThreshold] = useState(35);
+  const [year, setYear] = useState(2026);
   const [result, setResult] = useState<{ threshold: number; total_warnings: number; warnings: Warning[] } | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const run = async () => {
+  const run = async (t: number = threshold, y: number = year) => {
     setLoading(true);
     try {
-      const data = await earlyWarning(threshold);
+      const data = await earlyWarning(t, y);
       setResult(data);
     } catch { /* ignore */ }
     setLoading(false);
   };
+
+  useEffect(() => {
+    run(threshold, year);
+  }, []);
 
   const riskColor = (cat: string) => {
     if (cat === 'Critical') return 'text-red-600 bg-red-50 border-red-200';
@@ -44,8 +49,8 @@ export default function EarlyWarningPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-6 mb-8">
-          <div className="flex-1 max-w-sm">
+        <div className="flex flex-wrap items-end gap-6 mb-8">
+          <div className="flex-1 min-w-[240px] max-w-sm">
             <label className="text-sm font-medium text-[#000000] block mb-2" style={{ fontFamily: "'Inter', sans-serif" }}>
               Risk Threshold: {threshold}
             </label>
@@ -56,7 +61,24 @@ export default function EarlyWarningPage() {
               <span>0 (Low)</span><span>35 (High)</span><span>60 (Extreme)</span>
             </div>
           </div>
-          <button onClick={run} disabled={loading}
+          <div>
+            <label className="text-sm font-medium text-[#000000] block mb-2" style={{ fontFamily: "'Inter', sans-serif" }}>
+              Reference Year
+            </label>
+            <select
+              value={year}
+              onChange={(e) => setYear(Number(e.target.value))}
+              className="px-4 py-3 rounded-xl bg-[#FAFAFA] border border-[#E8E8E8] text-sm focus:outline-none focus:border-[#000000] cursor-pointer"
+              style={{ fontFamily: "'Inter', sans-serif" }}
+            >
+              <option value={2026}>2026 (Active El Niño)</option>
+              <option value={2023}>2023 (El Niño)</option>
+              <option value={2015}>2015 (Strong El Niño)</option>
+              <option value={2009}>2009 (Drought Year)</option>
+              <option value={1997}>1997 (Super El Niño)</option>
+            </select>
+          </div>
+          <button onClick={() => run(threshold, year)} disabled={loading}
             className="px-8 py-3 rounded-xl bg-[#000000] text-white text-sm font-medium transition-all hover:scale-[1.01] disabled:opacity-40 cursor-pointer"
             style={{ fontFamily: "'Inter', sans-serif" }}>
             {loading ? 'Scanning...' : 'Scan Regions'}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import IndiaRiskMap from './map/IndiaRiskMap';
 import NationalOverviewBanner from './map/NationalOverviewBanner';
 import {
@@ -6,8 +6,18 @@ import {
   SCENARIO_META,
   getRiskCategory,
   getRiskColorClass,
+  type RegionMetrics,
 } from '../data/regionalRiskData';
 import { INDIA_STATES } from '../data/indiaMapData';
+import { getYearSnapshot } from '../api';
+
+const NOTABLE_YEARS = [
+  { year: 1997, label: '1997 Super El Niño' },
+  { year: 2009, label: '2009 Drought' },
+  { year: 2015, label: '2015–16 El Niño' },
+  { year: 2023, label: '2023 El Niño' },
+  { year: 2026, label: '2026 Baseline' },
+];
 
 interface IndiaMapPageProps {
   onNavigateToAnalysis: (regionName: string) => void;
@@ -23,13 +33,37 @@ export default function IndiaMapPage({
   const [selectedLeaderboardCat, setSelectedLeaderboardCat] = useState<'All' | 'Critical' | 'High' | 'Moderate' | 'Low'>('All');
   const [selectedStateName, setSelectedStateName] = useState<string>('');
   const [copiedNotification, setCopiedNotification] = useState<boolean>(false);
+  const [selectedYear, setSelectedYear] = useState<number>(2026);
+  const [yearData, setYearData] = useState<Record<string, RegionMetrics> | null>(null);
+  const [yearOni, setYearOni] = useState<number>(1.8);
+
+  useEffect(() => {
+    if (selectedYear === 2026) {
+      setYearData(null);
+      setYearOni(1.8);
+      return;
+    }
+    let cancelled = false;
+    getYearSnapshot(selectedYear)
+      .then((res) => {
+        if (cancelled) return;
+        setYearData((res.regions || {}) as Record<string, RegionMetrics>);
+        setYearOni(typeof res.oni_value === 'number' ? res.oni_value : 0);
+      })
+      .catch(() => {
+        if (!cancelled) setYearData(null);
+      });
+    return () => { cancelled = true; };
+  }, [selectedYear]);
+
+  const activeMetricsMap = yearData || LATEST_REGION_DATA_2026;
 
   const interFont = "'Inter', sans-serif";
   const serifFont = "'Instrument Serif', serif";
 
   // Build sorted leaderboard of states by risk score
   const sortedStates = [...INDIA_STATES].map((state) => {
-    const metrics = LATEST_REGION_DATA_2026[state.modelRegion] || {
+    const metrics = activeMetricsMap[state.modelRegion] || LATEST_REGION_DATA_2026[state.modelRegion] || {
       risk_score: 35.0,
       rainfall_deviation: 0,
       drought_index: 0.5,
@@ -71,6 +105,30 @@ ${sortedStates.slice(0, 5).map((s, idx) => `${idx + 1}. ${s.name} (${s.code}) - 
     setTimeout(() => setCopiedNotification(false), 3000);
   };
 
+  const handleExportLeaderboardCsv = () => {
+    const header = ['rank', 'state', 'code', 'zone', 'year', 'risk_score', 'category', 'rainfall_deviation', 'drought_index', 'agricultural_loss_pct', 'malnutrition_pct'].join(',');
+    const rows = sortedStates.map((s, idx) => [
+      idx + 1,
+      `"${s.name}"`,
+      s.code,
+      `"${s.zone}"`,
+      selectedYear,
+      s.metrics.risk_score.toFixed(1),
+      s.category,
+      s.metrics.rainfall_deviation,
+      s.metrics.drought_index,
+      s.metrics.agricultural_loss_pct,
+      s.metrics.malnutrition_pct,
+    ].join(','));
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `india_risk_ranking_${selectedYear}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="pt-24 pb-20 px-4 sm:px-8 min-h-screen bg-white text-[#000000]">
       <div className="max-w-7xl mx-auto">
@@ -106,12 +164,46 @@ ${sortedStates.slice(0, 5).map((s, idx) => `${idx + 1}. ${s.name} (${s.code}) - 
 
         {/* National Overview KPI Banner */}
         <NationalOverviewBanner
-          currentScenario="2026"
-          scenarioLabel={SCENARIO_META[0].label}
-          scenarioBadge={SCENARIO_META[0].badge}
-          regionMetricsMap={LATEST_REGION_DATA_2026}
+          currentScenario={String(selectedYear)}
+          scenarioLabel={selectedYear === 2026 ? SCENARIO_META[0].label : `Historical Snapshot (${selectedYear})`}
+          scenarioBadge={`ONI ${yearOni >= 0 ? '+' : ''}${yearOni.toFixed(1)}°C`}
+          regionMetricsMap={activeMetricsMap}
           onExportReport={handleExportBriefing}
         />
+
+        {/* Historical Year Explorer (1981–2026) */}
+        <div className="mb-6 bg-[#FAFAFA] rounded-2xl p-4 border border-[#F0F0F0] flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-[260px] flex-1">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[#1D1D1F] whitespace-nowrap" style={{ fontFamily: interFont }}>
+              Historical Year: <span className="font-mono text-sm ml-1">{selectedYear}</span>
+            </span>
+            <input
+              type="range"
+              min={1981}
+              max={2026}
+              value={selectedYear}
+              onChange={(e) => setSelectedYear(Number(e.target.value))}
+              className="w-full max-w-xs accent-black cursor-pointer"
+              aria-label="Historical Year Slider"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {NOTABLE_YEARS.map((ny) => (
+              <button
+                key={ny.year}
+                onClick={() => setSelectedYear(ny.year)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-all cursor-pointer ${
+                  selectedYear === ny.year
+                    ? 'bg-black text-white font-semibold'
+                    : 'bg-white text-[#555] hover:text-black border border-[#E5E5E5]'
+                }`}
+                style={{ fontFamily: interFont }}
+              >
+                {ny.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* Main Content Grid: Map (8 cols) + Leaderboard & Diagnostics (4 cols) */}
         <div className="grid lg:grid-cols-12 gap-8 items-start">
@@ -119,6 +211,7 @@ ${sortedStates.slice(0, 5).map((s, idx) => `${idx + 1}. ${s.name} (${s.code}) - 
           <div className="lg:col-span-8">
             <IndiaRiskMap
               initialState={selectedStateName}
+              overrideData={yearData}
               onSelectRegion={(reg) => {
                 const found = INDIA_STATES.find(s => s.modelRegion === reg);
                 if (found) setSelectedStateName(found.name);
@@ -137,9 +230,19 @@ ${sortedStates.slice(0, 5).map((s, idx) => `${idx + 1}. ${s.name} (${s.code}) - 
                 <h3 className="text-xs font-semibold text-[#000000] uppercase tracking-wider" style={{ fontFamily: interFont }}>
                   State Vulnerability Ranking
                 </h3>
-                <span className="text-xs font-mono text-[#888888]">
-                  {filteredLeaderboard.length} States
-                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleExportLeaderboardCsv}
+                    className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-white border border-[#E5E5E5] hover:bg-[#EFEFEF] text-[#333] cursor-pointer"
+                    style={{ fontFamily: interFont }}
+                    title="Export ranking as CSV"
+                  >
+                    ↓ CSV
+                  </button>
+                  <span className="text-xs font-mono text-[#888888]">
+                    {filteredLeaderboard.length} States
+                  </span>
+                </div>
               </div>
 
               {/* Category Filter Pills */}

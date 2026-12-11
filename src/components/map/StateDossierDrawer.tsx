@@ -162,7 +162,7 @@ export default function StateDossierDrawer({
               {/* Multi-Sector Indicators Table */}
               <div>
                 <h4 className="text-xs font-semibold text-black uppercase tracking-wider mb-3" style={{ fontFamily: interFont }}>
-                  Detailed Sector Indicators (2026 Active Baseline)
+                  Detailed Sector Indicators ({Math.round(metrics.year || 2026)} {Math.round(metrics.year || 2026) === 2026 ? 'Active Baseline' : 'Historical Snapshot'})
                 </h4>
                 <div className="grid grid-cols-2 gap-3">
                   <div className="bg-[#FAFAFA] rounded-xl p-3 border border-[#EFEFEF]">

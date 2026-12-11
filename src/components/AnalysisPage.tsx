@@ -72,8 +72,9 @@ export default function AnalysisPage({ initialRegion, onNavigateToForecast }: An
 
     // Immediate cached values for zero latency
     const cached = LATEST_REGION_DATA_2026[r];
+    let resolvedInputs: Record<string, number> = {};
     if (cached) {
-      setInputs({
+      resolvedInputs = {
         oni_value: cached.oni_value,
         rainfall_deviation: cached.rainfall_deviation,
         temperature_anomaly: cached.temperature_anomaly,
@@ -86,7 +87,8 @@ export default function AnalysisPage({ initialRegion, onNavigateToForecast }: An
         food_security_index: cached.food_security_index,
         infant_mortality_rate: cached.infant_mortality_rate,
         stunting_pct: cached.stunting_pct,
-      });
+      };
+      setInputs(resolvedInputs);
     }
 
     try {
@@ -94,7 +96,7 @@ export default function AnalysisPage({ initialRegion, onNavigateToForecast }: An
       if (hist && hist.data && hist.data.length > 0) {
         const latest = hist.data[hist.data.length - 1];
         setHistory(hist.data);
-        setInputs({
+        resolvedInputs = {
           oni_value: latest.oni_value,
           rainfall_deviation: latest.rainfall_deviation,
           temperature_anomaly: latest.temperature_anomaly,
@@ -107,10 +109,20 @@ export default function AnalysisPage({ initialRegion, onNavigateToForecast }: An
           food_security_index: latest.food_security_index,
           infant_mortality_rate: latest.infant_mortality_rate,
           stunting_pct: latest.stunting_pct,
-        });
+        };
+        setInputs(resolvedInputs);
       }
     } catch {
       // Fallback already in place
+    }
+
+    if (Object.keys(resolvedInputs).length > 0) {
+      try {
+        const predData = await predict({ region: r, year: 2026, ...resolvedInputs });
+        setResult(predData.prediction);
+      } catch {
+        // Ignore auto-predict error; user can still click Run
+      }
     }
     setLoading(false);
   };
@@ -208,7 +220,7 @@ export default function AnalysisPage({ initialRegion, onNavigateToForecast }: An
                 </button>
               </div>
               <span className="text-[10px] text-[#888] font-mono">
-                {Object.entries(regions).filter(([_, p]) => categoryFilter === 'all' || p.risk_category === categoryFilter).length}
+                {Object.entries(regions).filter(([, p]) => categoryFilter === 'all' || p.risk_category === categoryFilter).length}
               </span>
             </div>
             <div className="flex gap-1 mb-2.5">
@@ -229,7 +241,7 @@ export default function AnalysisPage({ initialRegion, onNavigateToForecast }: An
             </div>
             <div className="space-y-1 max-h-[500px] overflow-y-auto pr-1">
               {Object.entries(regions)
-                .filter(([_, profile]) => categoryFilter === 'all' || profile.risk_category === categoryFilter)
+                .filter(([, profile]) => categoryFilter === 'all' || profile.risk_category === categoryFilter)
                 .map(([name, profile]) => (
                   <button key={name} onClick={() => loadRegion(name)}
                     className={"w-full text-left px-3 py-2.5 rounded-lg text-xs transition-all cursor-pointer " + (region === name ? "bg-[#000] text-white" : "hover:bg-[#F5F5F5] text-[#6F6F6F]")}

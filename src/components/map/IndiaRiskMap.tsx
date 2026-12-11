@@ -41,6 +41,7 @@ const ZONES = ['All India', 'Northern', 'Western', 'Central', 'Eastern', 'Southe
 
 interface IndiaRiskMapProps {
   initialState?: string;
+  overrideData?: Record<string, RegionMetrics> | null;
   onSelectRegion?: (regionName: string) => void;
   onNavigateToForecast?: (regionName: string) => void;
   onNavigateToAnalysis?: (regionName: string) => void;
@@ -50,6 +51,7 @@ interface IndiaRiskMapProps {
 
 export default function IndiaRiskMap({
   initialState,
+  overrideData,
   onSelectRegion,
   onNavigateToForecast,
   onNavigateToAnalysis,
@@ -74,10 +76,11 @@ export default function IndiaRiskMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const interFont = "'Inter', sans-serif";
 
-  // Active scenario dataset
+  // Active scenario dataset (overridden when exploring historical years)
   const currentScenarioData = useMemo(() => {
+    if (overrideData) return overrideData;
     return SCENARIO_DATA[activeScenario] || LATEST_REGION_DATA_2026;
-  }, [activeScenario]);
+  }, [activeScenario, overrideData]);
 
   // Resolve metrics for any state
   const getStateMetrics = (state: IndiaStateFeature): RegionMetrics => {

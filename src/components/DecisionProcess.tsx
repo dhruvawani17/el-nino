@@ -144,7 +144,7 @@ export default function DecisionProcess({ isOpen, onClose, inputs = {}, predicti
             <p className="text-sm text-[#6F6F6F] mt-0.5" style={{ fontFamily: INTER }}>
               {inputs && Object.keys(inputs).length > 0
                 ? 'Showing live model path for current input values'
-                : 'How the XGBoost model analyzes climate risk'}
+                : 'How the Gradient Boosting model analyzes climate risk'}
             </p>
           </div>
           <button onClick={onClose} className="w-9 h-9 rounded-full bg-[#F5F5F5] flex items-center justify-center hover:bg-[#E8E8E8] transition-colors cursor-pointer">
@@ -183,24 +183,24 @@ export default function DecisionProcess({ isOpen, onClose, inputs = {}, predicti
               </div>
               <div className="grid grid-cols-3 gap-4">
                 <div className="bg-[#FAFAFA] rounded-2xl p-5 text-center">
-                  <span className="text-3xl font-normal block" style={{ fontFamily: SERIF }}><AnimatedNumber value={600} /></span>
-                  <span className="text-xs text-[#6F6F6F]" style={{ fontFamily: INTER }}>Training Samples</span>
+                  <span className="text-3xl font-normal block" style={{ fontFamily: SERIF }}><AnimatedNumber value={metrics?.total_records ?? 1840} /></span>
+                  <span className="text-xs text-[#6F6F6F]" style={{ fontFamily: INTER }}>Dataset Records (1981–2026)</span>
                 </div>
                 <div className="bg-[#FAFAFA] rounded-2xl p-5 text-center">
                   <span className="text-3xl font-normal block" style={{ fontFamily: SERIF }}><AnimatedNumber value={features.length || 12} /></span>
                   <span className="text-xs text-[#6F6F6F]" style={{ fontFamily: INTER }}>Input Features</span>
                 </div>
                 <div className="bg-[#FAFAFA] rounded-2xl p-5 text-center">
-                  <span className="text-3xl font-normal block" style={{ fontFamily: SERIF }}><AnimatedNumber value={20} /></span>
+                  <span className="text-3xl font-normal block" style={{ fontFamily: SERIF }}><AnimatedNumber value={metrics?.regions_count ?? 40} /></span>
                   <span className="text-xs text-[#6F6F6F]" style={{ fontFamily: INTER }}>Regions Covered</span>
                 </div>
               </div>
               <div className="bg-[#FAFAFA] rounded-2xl p-6">
-                <h4 className="text-sm font-medium text-[#000] mb-2" style={{ fontFamily: INTER }}>Algorithm: XGBoost</h4>
+                <h4 className="text-sm font-medium text-[#000] mb-2" style={{ fontFamily: INTER }}>Algorithm: Gradient Boosting Regressor</h4>
                 <p className="text-sm text-[#6F6F6F] leading-relaxed" style={{ fontFamily: INTER }}>
-                  XGBoost builds an ensemble of {metrics?.train_samples ? '200' : '200'} decision trees sequentially.
-                  Each tree corrects errors from previous ones. The model learns non-linear relationships between
-                  climate signals, agricultural conditions, and health indicators to predict composite risk scores.
+                  The model uses a scikit-learn Gradient Boosting ensemble of 250 decision trees trained sequentially across 46 years (1981–2026) and 40 Indian regions.
+                  Each tree corrects errors from previous ones, learning non-linear relationships between
+                  climate signals, agricultural conditions, and health/food security indicators to predict composite risk scores.
                 </p>
               </div>
             </div>
@@ -424,16 +424,16 @@ export default function DecisionProcess({ isOpen, onClose, inputs = {}, predicti
                 <div className="bg-[#FAFAFA] rounded-2xl p-5">
                   <h4 className="text-sm font-medium text-[#000] mb-2" style={{ fontFamily: INTER }}>Top Driver</h4>
                   <p className="text-xs text-[#6F6F6F] leading-relaxed" style={{ fontFamily: INTER }}>
-                    <strong>{features[0]?.display_name || 'El Nino / ONI Index'}</strong> accounts for{' '}
-                    {((features[0]?.importance || 0.654) * 100).toFixed(1)}% of the model's predictive power.
-                    This confirms El Nino conditions are the primary driver of regional risk.
+                    <strong>{features[0]?.display_name || 'Food Security Index'}</strong> accounts for{' '}
+                    {((features[0]?.importance || 0.5889) * 100).toFixed(1)}% of the model's global predictive importance,
+                    capturing downstream household vulnerability when monsoon shocks hit.
                   </p>
                 </div>
                 <div className="bg-[#FAFAFA] rounded-2xl p-5">
-                  <h4 className="text-sm font-medium text-[#000] mb-2" style={{ fontFamily: INTER }}>Domain Breakdown</h4>
+                  <h4 className="text-sm font-medium text-[#000] mb-2" style={{ fontFamily: INTER }}>Multi-Sector Signal</h4>
                   <p className="text-xs text-[#6F6F6F] leading-relaxed" style={{ fontFamily: INTER }}>
-                    Climate features dominate ({((features.slice(0, 4).reduce((s, f) => s + f.importance, 0)) * 100).toFixed(0)}%),
-                    followed by Agriculture and Health. This aligns with the El Nino to agriculture to health causal chain.
+                    The top 4 features account for {((features.slice(0, 4).reduce((s, f) => s + f.importance, 0) || 0.936) * 100).toFixed(1)}% of total variance,
+                    linking climate anomalies (drought &amp; rainfall) to agricultural loss and food security.
                   </p>
                 </div>
               </div>
@@ -445,21 +445,21 @@ export default function DecisionProcess({ isOpen, onClose, inputs = {}, predicti
               <div>
                 <h3 className="text-lg font-normal text-[#000] mb-2" style={{ fontFamily: SERIF }}>Model Performance</h3>
                 <p className="text-sm text-[#6F6F6F] mb-6" style={{ fontFamily: INTER }}>
-                  Evaluation metrics from the trained XGBoost model.
+                  Evaluation metrics from the trained Gradient Boosting model ({metrics?.year_min ?? 1981}–{metrics?.year_max ?? 2026}).
                 </p>
               </div>
 
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
-                  { label: 'R\u00B2 Score', value: metrics?.r2 ?? 0.923, desc: 'Variance explained' },
-                  { label: 'MAE', value: metrics?.mae ?? 2.795, desc: 'Mean absolute error' },
-                  { label: 'RMSE', value: metrics?.rmse ?? 3.5, desc: 'Root mean square error' },
-                  { label: 'CV R\u00B2', value: metrics?.cv_r2_mean ?? 0.907, desc: 'Cross-validation' },
+                  { label: 'R\u00B2 Score', value: metrics?.r2 ?? 0.993, decimals: 3, desc: 'Variance explained' },
+                  { label: 'MAE', value: metrics?.mae ?? 0.791, decimals: 3, desc: 'Mean absolute error' },
+                  { label: 'RMSE', value: metrics?.rmse ?? 1.077, decimals: 3, desc: 'Root mean square error' },
+                  { label: 'Records', value: metrics?.total_records ?? 1840, decimals: 0, desc: '40 regions × 46 years' },
                 ].map((m) => (
                   <div key={m.label} className="bg-[#FAFAFA] rounded-2xl p-5">
                     <span className="text-xs text-[#6F6F6F] block mb-1" style={{ fontFamily: INTER }}>{m.label}</span>
                     <span className="text-2xl font-normal text-[#000] block" style={{ fontFamily: SERIF }}>
-                      <AnimatedNumber value={m.value} decimals={3} />
+                      <AnimatedNumber value={m.value} decimals={m.decimals} />
                     </span>
                     <span className="text-[10px] text-[#999]" style={{ fontFamily: INTER }}>{m.desc}</span>
                   </div>
@@ -470,14 +470,14 @@ export default function DecisionProcess({ isOpen, onClose, inputs = {}, predicti
                 <h4 className="text-sm font-medium text-[#000] mb-3" style={{ fontFamily: INTER }}>Training Configuration</h4>
                 <div className="grid grid-cols-2 gap-y-2 gap-x-8 text-xs" style={{ fontFamily: INTER }}>
                   {[
-                    ['Algorithm', 'XGBoost (Gradient Boosted Trees)'],
-                    ['Estimators', '200 trees'],
+                    ['Algorithm', 'GradientBoostingRegressor (scikit-learn)'],
+                    ['Estimators', '250 trees'],
                     ['Max Depth', '6 levels'],
-                    ['Learning Rate', '0.1'],
-                    ['Subsample', '0.8'],
-                    ['Colsample', '0.8'],
-                    ['Train/Test Split', '80% / 20%'],
-                    ['Cross-Validation', '5-fold'],
+                    ['Learning Rate', '0.08'],
+                    ['Subsample', '0.85'],
+                    ['Loss Function', 'Squared Error'],
+                    ['Train / Test Split', `${metrics?.train_size ?? 1472} / ${metrics?.test_size ?? 368} (80/20)`],
+                    ['Time Span', `${metrics?.year_min ?? 1981}–${metrics?.year_max ?? 2026} (46 years)`],
                   ].map(([k, v]) => (
                     <div key={k} className="flex justify-between py-1 border-b border-[#F0F0F0]">
                       <span className="text-[#6F6F6F]">{k}</span>
